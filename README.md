@@ -46,7 +46,13 @@ Das Protokoll in der App zeigt jeden Schritt mit Uhrzeit (Vorwarnung, Standort a
 - Das automatische Ausschalten des Standorts ist „best effort“ (System kann es verzögern); die App prüft es und erinnert per Benachrichtigung.
 - Hersteller-Oberflächen (Samsung, Xiaomi, …) können Hintergrundstarts stärker einschränken; Akku-Optimierung ausschalten und ggf. „Autostart“ erlauben.
 - Die Automatisierung von Snapchat erfolgt auf eigenem Gerät und in eigener Verantwortung; sie kann gegen Snapchats Nutzungsbedingungen verstoßen.
-- Auf diesem Rechner stand kein Gerät/Emulator mit Snapchat zur Verfügung; gebaut und geprüft wurde nur die Kompilierung. Der Ablauf mit echtem Snapchat muss auf dem Handy getestet werden.
+
+## Getestet auf echtem Gerät
+
+- Nothing Phone (A142), Android 17, Snapchat 14.37.0.56, Gerät auf Deutsch, per ADB installiert.
+- Geprüft: Vorwarnung als Heads-up mit „5 Min. später“, Update mit Standort an/aus (auch bei vorher ausgeschaltetem Standort), Öffnen von Snapchat und Snap Map (Registerkarte „Karte“), 15 s Aufenthalt, Schließen von Snapchat, Standort wieder aus, Automatik ein/aus, Intervallwechsel, exakte Alarme, Abbrechen während der Vorwarnung, Verschieben um 5 Minuten (Alarm feuert nach 5 Minuten), Warten auf Entsperrung (während der Vorwarnung und beim Alarm) und Start direkt nach dem Entsperren.
+- Hinweis: Auf Android 17 muss für per ADB installierte Apps „Eingeschränkte Einstellungen zulassen“ erlaubt sein, sonst entfernt das System die aktivierte Bedienungshilfe wieder. Nach „Stoppen erzwingen“ in der App-Info muss die Bedienungshilfe erneut aktiviert werden.
+- Der Ablauf wurde nur auf diesem Gerät getestet. Andere Snapchat-Versionen oder Hersteller-Oberflächen können abweichen.
 
 ## Technik
 

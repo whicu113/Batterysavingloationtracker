@@ -118,6 +118,9 @@ object Notifications {
 
     fun cancelWaiting(context: Context) = cancel(context, ID_WAITING)
 
+    /** Clears an old error hint once a new update attempt starts. */
+    fun cancelError(context: Context) = cancel(context, ID_ERROR)
+
     fun notifyError(context: Context, message: String) {
         val notification = NotificationCompat.Builder(context, CHANNEL_STATUS)
             .setSmallIcon(R.drawable.ic_stat_pin)

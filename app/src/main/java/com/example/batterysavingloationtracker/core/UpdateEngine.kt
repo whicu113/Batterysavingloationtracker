@@ -285,6 +285,7 @@ object UpdateEngine {
         TrackerRepository.setPendingUnlock(true)
         TrackerRepository.setStatus("Wartet auf Entsperrung – das Update startet kurz danach")
         Notifications.cancelWarning(context)
+        Notifications.cancelError(context)
         Notifications.showWaiting(context)
         UpdateScheduler.scheduleRetry(context, System.currentTimeMillis() + UpdateScheduler.RETRY_INTERVAL_MS)
         if (log && !wasPending) TrackerRepository.addLog("Gerät gesperrt – warte auf Entsperrung")
@@ -295,6 +296,7 @@ object UpdateEngine {
         TrackerRepository.setPendingUnlock(false)
         UpdateScheduler.cancelRetry(context)
         Notifications.cancelWaiting(context)
+        Notifications.cancelError(context)
         val job = scope.launch(start = CoroutineStart.LAZY) {
             runFlow(context)
         }
