@@ -8,7 +8,7 @@ Batteriesparende Android-App, die den Snapchat-Standort (Snap Map) in einem frei
 - Snap Map ist laut Snapchat-Support am zuverlässigsten erreichbar, wenn man die Karte öffnet (aktuell über die Registerkarte **Map/Karte** unten links; ältere Versionen: vom Kamera-Bildschirm zweimal nach rechts wischen).
 - Deshalb ist die Abfolge der App:
 
-1. Alarm zur geplanten Zeit (ein einmaliger `AlarmManager`-Alarm, kein dauerhafter Dienst).
+1. Alarm zur geplanten Zeit (ein einmaliger `AlarmManager`-Alarm, kein dauerhafter Dienst). Damit der Zeitplan nicht verloren geht, plant die App sich selbst neu: beim Öffnen der App, beim Verbinden der Bedienungshilfe, bei jedem Entsperren sowie nach Neustart/App-Update. Zusätzlich läuft ein unabhängiger, stündlicher Weckruf-Alarm (Watchdog), der den nächsten Termin neu setzt oder ein überfälliges Update sofort startet. Der Watchdog verkürzt das gewählte Intervall nicht; er sorgt nur dafür, dass der nächste geplante Termin wirklich stattfindet (Standard: 1 Stunde).
 2. Ist das Handy gesperrt oder der Bildschirm aus, wartet die App (kleine, lautlose Benachrichtigung) und startet erst nach dem Entsperren. Zusätzlich prüft ein sparsamer Alarm alle 15 Minuten, falls die Bedienungshilfe nicht aktiv ist.
 3. Kurze Vorwarnung als Heads-up-Benachrichtigung mit Aktion **„5 Min. später“** (8 Sekunden Countdown). Tippt man darauf, wird das Update um 5 Minuten verschoben.
 4. Standort wird nur kurz eingeschaltet (nur falls er vorher aus war) – über `WRITE_SECURE_SETTINGS`, wie bei FMD.
@@ -19,7 +19,7 @@ Batteriesparende Android-App, die den Snapchat-Standort (Snap Map) in einem frei
 ## Akku
 
 - Keine dauerhafte Ortung, kein Hintergrund-GPS, kein Netzwerkzugriff der App.
-- Kein Vordergrunddienst, keine Wake-Locks. Zwischen den Terminen schläft der Prozess; geweckt wird nur durch einen Alarm pro Intervall.
+- Kein Vordergrunddienst, keine Wake-Locks. Zwischen den Terminen schläft der Prozess; geweckt wird er durch einen Alarm pro Intervall und einen zusätzlichen ungenauen Sicherheitsalarm pro Stunde (Watchdog).
 - Die Bedienungshilfe ist dauerhaft gebunden (notwendig, um Snapchat aus dem Hintergrund zu öffnen und die Karte anzutippen), verarbeitet aber keine UI-Ereignisse.
 - Standort ist nur während des kurzen Update-Fensters an.
 
@@ -46,6 +46,7 @@ Das Protokoll in der App zeigt jeden Schritt mit Uhrzeit (Vorwarnung, Standort a
 - Das automatische Ausschalten des Standorts ist „best effort“ (System kann es verzögern); die App prüft es und erinnert per Benachrichtigung.
 - Hersteller-Oberflächen (Samsung, Xiaomi, …) können Hintergrundstarts stärker einschränken; Akku-Optimierung ausschalten und ggf. „Autostart“ erlauben.
 - Die Automatisierung von Snapchat erfolgt auf eigenem Gerät und in eigener Verantwortung; sie kann gegen Snapchats Nutzungsbedingungen verstoßen.
+- Nach „Stoppen erzwingen“ in der App-Info löscht Android alle Alarme; die App kann dann nicht von selbst starten. Beim nächsten Öffnen plant sie den Zeitplan automatisch neu.
 
 ## Getestet auf echtem Gerät
 
@@ -53,9 +54,10 @@ Das Protokoll in der App zeigt jeden Schritt mit Uhrzeit (Vorwarnung, Standort a
 - Geprüft: Vorwarnung als Heads-up mit „5 Min. später“, Update mit Standort an/aus (auch bei vorher ausgeschaltetem Standort), Öffnen von Snapchat und Snap Map (Registerkarte „Karte“), 15 s Aufenthalt, Schließen von Snapchat, Standort wieder aus, Automatik ein/aus, Intervallwechsel, exakte Alarme, Abbrechen während der Vorwarnung, Verschieben um 5 Minuten (Alarm feuert nach 5 Minuten), Warten auf Entsperrung (während der Vorwarnung und beim Alarm) und Start direkt nach dem Entsperren.
 - Hinweis: Auf Android 17 muss für per ADB installierte Apps „Eingeschränkte Einstellungen zulassen“ erlaubt sein, sonst entfernt das System die aktivierte Bedienungshilfe wieder. Nach „Stoppen erzwingen“ in der App-Info muss die Bedienungshilfe erneut aktiviert werden.
 - Der Ablauf wurde nur auf diesem Gerät getestet. Andere Snapchat-Versionen oder Hersteller-Oberflächen können abweichen.
+- Noch nicht auf dem Gerät getestet (nur gebaut): der stündliche Watchdog, das Selbsterneuern des Zeitplans nach einem erzwungenen Stopp und das überarbeitete Design.
 
 ## Technik
 
 - Kotlin, Jetpack Compose (Material 3), minSdk 24, targetSdk 37.
 - Keine zusätzlichen Bibliotheken außer Kotlin-Coroutinen.
-- Komponenten: `UpdateEngine` (Ablauf), `UpdateScheduler` (Alarme), `LocationController` (Standort-Schalter), `Notifications`, `SnapAccessibilityService` (Snapchat-Automatisierung + Entsperr-Signale), `SetupChecker`, `TrackerRepository` (SharedPreferences + StateFlow), `MainActivity` (UI).
+- Komponenten: `UpdateEngine` (Ablauf, Selbsterneuern des Zeitplans), `UpdateScheduler` (Alarme inkl. stündlichem Watchdog), `LocationController` (Standort-Schalter), `Notifications`, `SnapAccessibilityService` (Snapchat-Automatisierung + Entsperr-Signale), `SetupChecker`, `TrackerRepository` (SharedPreferences + StateFlow), `MainActivity` (Compose-UI mit eigenem Grün-Farbschema, Intervall-Chips und Animationen), `WatchdogReceiver` (stündlicher Weckruf).

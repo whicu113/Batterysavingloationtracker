@@ -55,8 +55,14 @@ class SnapAccessibilityService : AccessibilityService() {
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
-                Intent.ACTION_USER_PRESENT -> UpdateEngine.onUnlockSignal(applicationContext, fromScreenOn = false)
-                Intent.ACTION_SCREEN_ON -> UpdateEngine.onUnlockSignal(applicationContext, fromScreenOn = true)
+                Intent.ACTION_USER_PRESENT -> {
+                    UpdateEngine.onUnlockSignal(applicationContext, fromScreenOn = false)
+                    UpdateEngine.ensureSchedule(applicationContext)
+                }
+                Intent.ACTION_SCREEN_ON -> {
+                    UpdateEngine.onUnlockSignal(applicationContext, fromScreenOn = true)
+                    UpdateEngine.ensureSchedule(applicationContext)
+                }
             }
         }
     }
@@ -79,6 +85,8 @@ class SnapAccessibilityService : AccessibilityService() {
             registerReceiver(screenReceiver, filter)
             receiverRegistered = true
         }
+        // Self-heal: after a process restart or lost alarm, re-arm the plan as soon as the service is back.
+        UpdateEngine.ensureSchedule(applicationContext)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {

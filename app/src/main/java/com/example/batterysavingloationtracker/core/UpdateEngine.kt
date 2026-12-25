@@ -65,6 +65,8 @@ object UpdateEngine {
             if (!TrackerRepository.state.value.pendingUnlock) {
                 scheduleNextRegular(app)
                 TrackerRepository.setStatus("Automatik eingeschaltet")
+            } else {
+                armWatchdog(app)
             }
         } else {
             scope.launch {
@@ -124,7 +126,7 @@ object UpdateEngine {
                 TrackerRepository.setStatus("Abgebrochen – nächstes Update: ${formatDateTime(TrackerRepository.state.value.nextRunAt)}")
             } else {
                 TrackerRepository.setNextRunAt(0L)
-                UpdateScheduler.cancelRegular(app)
+                UpdateScheduler.cancelAll(app)
                 TrackerRepository.setStatus("Abgebrochen")
             }
             TrackerRepository.addLog("Aktueller Lauf abgebrochen")
@@ -177,6 +179,79 @@ object UpdateEngine {
         }
     }
 
+    /**
+     * Makes sure an active automation really has a running alarm plan. Called on app resume, when the
+     * accessibility service connects and on screen-on/unlock. Re-arms a future run, lets an overdue
+     * update start shortly and keeps the hourly watchdog alive.
+     */
+    fun ensureSchedule(context: Context) {
+        val app = context.applicationContext
+        val st = TrackerRepository.state.value
+        if (st.pendingUnlock) {
+            if (runJob?.isActive != true && isDeviceReady(app)) {
+                onAlarm(app)
+            } else {
+                UpdateScheduler.scheduleRetry(app, System.currentTimeMillis() + UpdateScheduler.RETRY_INTERVAL_MS)
+                armWatchdog(app)
+            }
+            return
+        }
+        if (!st.enabled) return
+        if (runJob?.isActive == true) {
+            armWatchdog(app)
+            return
+        }
+        repairPlan(app, startOverdueNow = false)
+    }
+
+    /** Called by WatchdogReceiver every hour while automation is on. */
+    fun onWatchdog(context: Context) {
+        val app = context.applicationContext
+        val st = TrackerRepository.state.value
+        if (runJob?.isActive == true) {
+            armWatchdog(app)
+            return
+        }
+        if (st.pendingUnlock) {
+            if (isDeviceReady(app)) {
+                onAlarm(app)
+            } else {
+                UpdateScheduler.scheduleRetry(app, System.currentTimeMillis() + UpdateScheduler.RETRY_INTERVAL_MS)
+            }
+            armWatchdog(app)
+            return
+        }
+        if (!st.enabled) return
+        repairPlan(app, startOverdueNow = true)
+        armWatchdog(app)
+    }
+
+    /**
+     * Re-arms the next regular run (which also re-arms the watchdog), or handles an overdue run:
+     * the watchdog starts it right away, ensureSchedule lets it start a few seconds later.
+     */
+    private fun repairPlan(context: Context, startOverdueNow: Boolean) {
+        val now = System.currentTimeMillis()
+        val next = TrackerRepository.state.value.nextRunAt
+        if (next > now) {
+            UpdateScheduler.scheduleRegular(context, next)
+        } else if (startOverdueNow) {
+            TrackerRepository.addLog("Stündlicher Weckruf: Update ist fällig")
+            startFromTrigger(context)
+        } else {
+            val soon = now + 5000L
+            TrackerRepository.setNextRunAt(soon)
+            UpdateScheduler.scheduleRegular(context, soon)
+            TrackerRepository.addLog("Update war überfällig – Start in wenigen Sekunden")
+        }
+    }
+
+    /** Keeps the hourly safety alarm armed while waiting for unlock or during a running update. */
+    private fun armWatchdog(context: Context) {
+        if (!TrackerRepository.state.value.enabled) return
+        UpdateScheduler.scheduleWatchdog(context, System.currentTimeMillis() + UpdateScheduler.WATCHDOG_INTERVAL_MS)
+    }
+
     /** Called when the user taps "5 Min. später" in the warning notification. */
     fun postpone(context: Context) {
         val app = context.applicationContext
@@ -201,7 +276,7 @@ object UpdateEngine {
                 TrackerRepository.setStatus("Um 5 Minuten verschoben – neuer Termin: ${formatDateTime(next)}")
             } else {
                 TrackerRepository.setNextRunAt(0L)
-                UpdateScheduler.cancelRegular(app)
+                UpdateScheduler.cancelAll(app)
                 TrackerRepository.setStatus("Verschoben – Automatik ist aus, bitte manuell starten")
             }
         }
@@ -214,6 +289,7 @@ object UpdateEngine {
         if (st.pendingUnlock) {
             TrackerRepository.addLog("Neustart/App-Update – wartendes Update wird fortgesetzt")
             UpdateScheduler.scheduleRetry(app, System.currentTimeMillis() + UpdateScheduler.RETRY_INTERVAL_MS)
+            armWatchdog(app)
             return
         }
         if (!st.enabled) return
@@ -270,7 +346,7 @@ object UpdateEngine {
             scheduleNextRegular(context)
         } else {
             TrackerRepository.setNextRunAt(0L)
-            UpdateScheduler.cancelRegular(context)
+            UpdateScheduler.cancelAll(context)
         }
     }
 
@@ -288,6 +364,7 @@ object UpdateEngine {
         Notifications.cancelError(context)
         Notifications.showWaiting(context)
         UpdateScheduler.scheduleRetry(context, System.currentTimeMillis() + UpdateScheduler.RETRY_INTERVAL_MS)
+        armWatchdog(context)
         if (log && !wasPending) TrackerRepository.addLog("Gerät gesperrt – warte auf Entsperrung")
     }
 
@@ -350,7 +427,7 @@ object UpdateEngine {
                     scheduleNextRegular(context)
                 } else if (!st.enabled && !postponeInProgress) {
                     TrackerRepository.setNextRunAt(0L)
-                    UpdateScheduler.cancelRegular(context)
+                    UpdateScheduler.cancelAll(context)
                 }
             }
             runJob = null

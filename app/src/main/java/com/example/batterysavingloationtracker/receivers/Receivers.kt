@@ -37,3 +37,12 @@ class LocationActionReceiver : BroadcastReceiver() {
         UpdateEngine.turnLocationOffFromNotification(app)
     }
 }
+
+/** Hourly safety alarm: re-arms the schedule or fires an overdue update. */
+class WatchdogReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        val app = context.applicationContext
+        TrackerRepository.init(app)
+        UpdateEngine.onWatchdog(app)
+    }
+}

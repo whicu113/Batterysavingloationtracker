@@ -66,6 +66,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".receivers.WatchdogReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".receivers.BootReceiver"
             android:exported="true">
             <intent-filter>
