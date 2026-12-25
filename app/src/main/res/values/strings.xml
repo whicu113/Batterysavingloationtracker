@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Battery saving loation tracker</string>
+    <string name="accessibility_service_label">Snapchat Standort-Update</string>
+    <string name="accessibility_service_description">Öffnet Snapchat kurz, tippt auf die Karte und schließt Snapchat wieder. Wird nur während eines geplanten Standort-Updates verwendet. Es werden keine Eingaben außerhalb von Snapchat gelesen oder bedient.</string>
+</resources>

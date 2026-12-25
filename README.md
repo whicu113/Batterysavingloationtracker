@@ -1,0 +1,55 @@
+# Batterysavingloationtracker
+
+Batteriesparende Android-App, die den Snapchat-Standort (Snap Map) in einem frei wählbaren Intervall aktualisiert – ohne dauerhaft laufenden Vordergrunddienst und ohne dauerhaft eingeschaltetes GPS.
+
+## Wie es funktioniert (Recherche-Ergebnis)
+
+- Snapchat aktualisiert den Standort auf Snap Map **nur, solange die App geöffnet bzw. benutzt wird** (Berechtigung „Beim Verwenden der App“). Im Hintergrund oder bei geschlossener App gibt es keine neue Standortmeldung; Freunde sehen den letzten Stand (er verfällt nach einiger Zeit, laut Snapchat nach 24 Stunden bei „Only while using“).
+- Snap Map ist laut Snapchat-Support am zuverlässigsten erreichbar, wenn man die Karte öffnet (aktuell über die Registerkarte **Map/Karte** unten links; ältere Versionen: vom Kamera-Bildschirm zweimal nach rechts wischen).
+- Deshalb ist die Abfolge der App:
+
+1. Alarm zur geplanten Zeit (ein einmaliger `AlarmManager`-Alarm, kein dauerhafter Dienst).
+2. Ist das Handy gesperrt oder der Bildschirm aus, wartet die App (kleine, lautlose Benachrichtigung) und startet erst nach dem Entsperren. Zusätzlich prüft ein sparsamer Alarm alle 15 Minuten, falls die Bedienungshilfe nicht aktiv ist.
+3. Kurze Vorwarnung als Heads-up-Benachrichtigung mit Aktion **„5 Min. später“** (8 Sekunden Countdown). Tippt man darauf, wird das Update um 5 Minuten verschoben.
+4. Standort wird nur kurz eingeschaltet (nur falls er vorher aus war) – über `WRITE_SECURE_SETTINGS`, wie bei FMD.
+5. Snapchat wird geöffnet, die Karte aufgerufen (Bedienungshilfe: Karte-Registerkarte antippen; Fallbacks: Registerkarte unten links, 2× nach rechts wischen) und ca. 12 Sekunden offen gelassen, damit Snapchat einen frischen GPS-/Netz-Fix holt und sendet.
+6. Snapchat wird geschlossen (Home + Hintergrundprozess beenden) und der Standort wieder ausgeschaltet. War der Standort vorher schon an, bleibt er an. Schlägt das Ausschalten fehl, erscheint eine Benachrichtigung mit Aktion **„Standort ausschalten“**.
+7. Nächstes Update wird geplant (Intervall: 30 Min. bis 24 Std., Standard 1 Std.).
+
+## Akku
+
+- Keine dauerhafte Ortung, kein Hintergrund-GPS, kein Netzwerkzugriff der App.
+- Kein Vordergrunddienst, keine Wake-Locks. Zwischen den Terminen schläft der Prozess; geweckt wird nur durch einen Alarm pro Intervall.
+- Die Bedienungshilfe ist dauerhaft gebunden (notwendig, um Snapchat aus dem Hintergrund zu öffnen und die Karte anzutippen), verarbeitet aber keine UI-Ereignisse.
+- Standort ist nur während des kurzen Update-Fensters an.
+
+## Einrichtung
+
+1. Projekt in Android Studio öffnen und aufs Handy installieren (oder `./gradlew :app:assembleDebug`, APK unter `app/build/outputs/apk/debug/`).
+2. **Standort-Recht per ADB** einmalig erteilen (USB-Debugging oder Wireless Debugging):
+   ```
+   adb shell pm grant com.example.batterysavingloationtracker android.permission.WRITE_SECURE_SETTINGS
+   ```
+3. In der App auf **Bedienungshilfe → Aktivieren** tippen und „Snapchat Standort-Update“ einschalten. Falls der Schalter ausgegraut ist (APK manuell installiert, Android 13+): App-Info → ⋮ → „Eingeschränkte Einstellungen zulassen“.
+4. Benachrichtigungen erlauben (wird beim Einschalten der Automatik abgefragt).
+5. Snapchat: Standortberechtigung auf **„Beim Verwenden der App“** setzen, Snap Map einmal öffnen, Ghost Mode nach Wunsch (aus, wenn Freunde den Standort sehen sollen).
+6. Empfohlen: Akku-Optimierung für die App ausschalten. Optional: „Exakte Alarme“ erlauben (ohne diese Option können Updates im Doze-Modus einige Minuten später starten).
+7. Automatik einschalten, Intervall wählen – fertig. Mit **„Jetzt aktualisieren“** lässt sich der Ablauf sofort testen; das Protokoll in der App hilft beim Debuggen.
+
+## Debuggen
+
+Das Protokoll in der App zeigt jeden Schritt mit Uhrzeit (Vorwarnung, Standort an/aus, gefundene Fenster, Karte geöffnet, sichtbare Texte falls die Karte nicht erkannt wurde). Bei Problemen zuerst dort nachsehen; die „sichtbaren Texte“ zeigen, welche Beschriftungen Snapchat gerade verwendet.
+
+## Bekannte Grenzen
+
+- Snapchat-UI und -Beschriftungen können sich mit Updates ändern; die Kartenerkennung nutzt deutsche und englische Begriffe und Koordinaten-Fallbacks. Deshalb das Protokoll.
+- Das automatische Ausschalten des Standorts ist „best effort“ (System kann es verzögern); die App prüft es und erinnert per Benachrichtigung.
+- Hersteller-Oberflächen (Samsung, Xiaomi, …) können Hintergrundstarts stärker einschränken; Akku-Optimierung ausschalten und ggf. „Autostart“ erlauben.
+- Die Automatisierung von Snapchat erfolgt auf eigenem Gerät und in eigener Verantwortung; sie kann gegen Snapchats Nutzungsbedingungen verstoßen.
+- Auf diesem Rechner stand kein Gerät/Emulator mit Snapchat zur Verfügung; gebaut und geprüft wurde nur die Kompilierung. Der Ablauf mit echtem Snapchat muss auf dem Handy getestet werden.
+
+## Technik
+
+- Kotlin, Jetpack Compose (Material 3), minSdk 24, targetSdk 37.
+- Keine zusätzlichen Bibliotheken außer Kotlin-Coroutinen.
+- Komponenten: `UpdateEngine` (Ablauf), `UpdateScheduler` (Alarme), `LocationController` (Standort-Schalter), `Notifications`, `SnapAccessibilityService` (Snapchat-Automatisierung + Entsperr-Signale), `SetupChecker`, `TrackerRepository` (SharedPreferences + StateFlow), `MainActivity` (UI).
