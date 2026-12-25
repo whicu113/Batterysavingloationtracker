@@ -65,6 +65,11 @@ class SnapAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        // Battery saving: no accessibility events are needed, so stop the system from delivering them.
+        try {
+            serviceInfo = serviceInfo?.apply { eventTypes = 0 }
+        } catch (_: Throwable) {
+        }
         if (!receiverRegistered) {
             val filter = IntentFilter().apply {
                 addAction(Intent.ACTION_USER_PRESENT)
@@ -126,24 +131,40 @@ class SnapAccessibilityService : AccessibilityService() {
 
     fun isSnapchatInForeground(): Boolean = currentWindowPackage() == SNAP_PACKAGE
 
-    fun isMapVisible(): Boolean {
+    fun isMapStronglyVisible(): Boolean = detectMap(strongOnly = true)
+
+    fun isMapVisible(): Boolean = detectMap(strongOnly = false)
+
+    private fun detectMap(strongOnly: Boolean): Boolean {
         val root = rootInActiveWindow ?: return false
         if (root.packageName?.toString() != SNAP_PACKAGE) return false
+        val h = resources.displayMetrics.heightPixels.toFloat()
         var marked = false
-        for (node in collectNodes(root, 800)) {
+        for (node in collectNodes(root, 900)) {
+            if (node.packageName?.toString() != SNAP_PACKAGE) continue
+            val rect = Rect()
+            node.getBoundsInScreen(rect)
             for (label in labelsOf(node)) {
-                val lower = label.lowercase(Locale.ROOT)
+                val lower = label.lowercase(Locale.ROOT).trim()
                 // A first-run tutorial on top of the map means the map is not usable yet.
-                if (tutorialMarkers.any { lower.contains(it) }) return false
-                if (markerMatches(lower)) marked = true
+                if (node.isVisibleToUser && tutorialMarkers.any { lower.contains(it) }) return false
+                if (node.isSelected && rect.exactCenterY() > h * 0.75f && isMapTabLabel(lower)) return true
+                if (markerMatches(lower, mapStrongMarkers)) {
+                    marked = true
+                } else if (!strongOnly && markerMatches(lower, mapWeakMarkers)) {
+                    marked = true
+                }
             }
         }
         return marked
     }
 
-    private fun markerMatches(lowerLabel: String): Boolean {
+    private fun isMapTabLabel(lower: String): Boolean =
+        mapTabNames.any { lower == it || lower.startsWith("$it,") || lower.startsWith("$it ") }
+
+    private fun markerMatches(lowerLabel: String, markers: List<String>): Boolean {
         val lower = lowerLabel.trim()
-        for (m in mapMarkers) {
+        for (m in markers) {
             if (lower == m) return true
             if (lower.startsWith("$m ") || lower.startsWith("$m,") || lower.endsWith(" $m") || lower.contains(" $m ")) return true
             if (m.length >= 8 && lower.contains(m)) return true
@@ -151,9 +172,36 @@ class SnapAccessibilityService : AccessibilityService() {
         return false
     }
 
+    /** True when the bottom Snapchat tab bar (Map, Chat, Stories, Spotlight, ...) is visible. */
+    fun hasMainTabBar(): Boolean {
+        val root = rootInActiveWindow ?: return false
+        if (root.packageName?.toString() != SNAP_PACKAGE) return false
+        val h = resources.displayMetrics.heightPixels.toFloat()
+        val found = HashSet<String>()
+        for (node in collectNodes(root, 900)) {
+            if (node.packageName?.toString() != SNAP_PACKAGE) continue
+            val rect = Rect()
+            node.getBoundsInScreen(rect)
+            if (rect.width() <= 0 || rect.height() <= 0 || rect.exactCenterY() < h * 0.80f) continue
+            for (label in labelsOf(node)) {
+                val lower = label.lowercase(Locale.ROOT).trim()
+                for (key in tabKeywords) {
+                    if (lower == key || lower.startsWith("$key,") || lower.startsWith("$key ")) found.add(key)
+                }
+            }
+        }
+        return found.size >= 2 && found.any { it == "stories" || it == "spotlight" || it == "map" || it == "karte" || it == "snap map" }
+    }
+
+    fun pressBack(): Boolean = try {
+        performGlobalAction(GLOBAL_ACTION_BACK)
+    } catch (_: Throwable) {
+        false
+    }
+
     /**
      * Opens Snap Map: first taps the bottom "Map"/"Karte" tab (accessibility node, otherwise bottom-left
-     * coordinates from the current Snapchat layout), the engine falls back to swiping when this fails.
+     * coordinates when the tab bar is visible). The engine handles back navigation and swipe fallbacks.
      */
     fun openMapTab(): MapAction {
         val root = rootInActiveWindow
@@ -164,13 +212,7 @@ class SnapAccessibilityService : AccessibilityService() {
             for (node in collectNodes(root, 900)) {
                 if (node.packageName?.toString() != SNAP_PACKAGE) continue
                 val labels = labelsOf(node).map { it.lowercase(Locale.ROOT).trim() }
-                val isMap = labels.any { label ->
-                    label in mapTabNames ||
-                        label.startsWith("map,") || label.startsWith("map ") ||
-                        label.startsWith("karte,") || label.startsWith("karte ") ||
-                        label.startsWith("snap map")
-                }
-                if (!isMap) continue
+                if (labels.none { isMapTabLabel(it) }) continue
                 val r = Rect()
                 node.getBoundsInScreen(r)
                 if (r.width() > 0 && r.height() > 0 && r.exactCenterY() > h * 0.65f) {
@@ -182,7 +224,11 @@ class SnapAccessibilityService : AccessibilityService() {
                 return MapAction.CLICKED_TAB
             }
         }
-        return if (tap(w * 0.11f, h * 0.92f)) MapAction.TAPPED_BOTTOM_LEFT else MapAction.NOT_FOUND
+        // Only use blind coordinates when the tab bar is actually on screen (not inside a chat input).
+        if (hasMainTabBar() && tap(w * 0.11f, h * 0.92f)) {
+            return MapAction.TAPPED_BOTTOM_LEFT
+        }
+        return MapAction.NOT_FOUND
     }
 
     /** Dismisses simple Snapchat popups/tutorials by tapping typical confirmation labels. */
@@ -259,15 +305,25 @@ class SnapAccessibilityService : AccessibilityService() {
 
     private val mapTabNames = setOf("map", "karte", "snap map", "snapmap", "snap-karte", "open map", "karte öffnen")
 
-    private val mapMarkers = listOf(
+    private val tabKeywords = setOf(
+        "map", "karte", "snap map", "chat", "stories", "spotlight",
+        "camera", "kamera", "explore", "entdecken"
+    )
+
+    /** Markers that only appear on Snap Map (or on a full-screen map overlay). */
+    private val mapStrongMarkers = listOf(
         "ghost mode", "geistermodus",
         "snap map", "snapmap",
-        "places", "orte",
-        "popular with", "beliebt bei",
         "my bitmoji", "mein bitmoji",
         "see my location", "meinen standort",
         "arrival notifications", "ankunftsbenachrichtigungen",
-        "heatmap", "nearby", "in der nähe"
+        "heatmap",
+        "popular with friends", "beliebt bei freunden"
+    )
+
+    /** Additional hints that also appear on the map, but could exist on other screens too. */
+    private val mapWeakMarkers = listOf(
+        "places", "orte", "nearby", "in der nähe", "popular with", "beliebt bei"
     )
 
     private val tutorialMarkers = listOf(

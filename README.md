@@ -12,7 +12,7 @@ Batteriesparende Android-App, die den Snapchat-Standort (Snap Map) in einem frei
 2. Ist das Handy gesperrt oder der Bildschirm aus, wartet die App (kleine, lautlose Benachrichtigung) und startet erst nach dem Entsperren. Zusätzlich prüft ein sparsamer Alarm alle 15 Minuten, falls die Bedienungshilfe nicht aktiv ist.
 3. Kurze Vorwarnung als Heads-up-Benachrichtigung mit Aktion **„5 Min. später“** (8 Sekunden Countdown). Tippt man darauf, wird das Update um 5 Minuten verschoben.
 4. Standort wird nur kurz eingeschaltet (nur falls er vorher aus war) – über `WRITE_SECURE_SETTINGS`, wie bei FMD.
-5. Snapchat wird geöffnet, die Karte aufgerufen (Bedienungshilfe: Karte-Registerkarte antippen; Fallbacks: Registerkarte unten links, 2× nach rechts wischen) und ca. 12 Sekunden offen gelassen, damit Snapchat einen frischen GPS-/Netz-Fix holt und sendet.
+5. Snapchat wird geöffnet und die Karte aufgerufen (Bedienungshilfe: Karte-Registerkarte antippen; ist kein Tab-Balken sichtbar, z. B. weil ein Chat offen ist, wird zuerst „Zurück“ gedrückt; Fallbacks: Registerkarte unten links, 2× nach rechts wischen). Danach bleibt Snap Map ca. 15 Sekunden offen, damit Snapchat einen frischen GPS-/Netz-Fix holt und sendet.
 6. Snapchat wird geschlossen (Home + Hintergrundprozess beenden) und der Standort wieder ausgeschaltet. War der Standort vorher schon an, bleibt er an. Schlägt das Ausschalten fehl, erscheint eine Benachrichtigung mit Aktion **„Standort ausschalten“**.
 7. Nächstes Update wird geplant (Intervall: 30 Min. bis 24 Std., Standard 1 Std.).
 

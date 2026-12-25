@@ -87,12 +87,8 @@ fun TrackerScreen(resumeTick: Int) {
     val state by TrackerRepository.state.collectAsState()
     var localTick by remember { mutableIntStateOf(0) }
 
-    // Re-evaluate setup checks when returning from system settings or after a permission dialog.
-    val setup = run {
-        @Suppress("UNUSED_VARIABLE")
-        val trigger = resumeTick + localTick
-        SetupChecker.check(context)
-    }
+    // Re-evaluate setup checks only when returning from system settings or after a permission dialog.
+    val setup = remember(resumeTick, localTick) { SetupChecker.check(context) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -234,7 +230,7 @@ private fun StatusCard(state: TrackerUiState) {
         ) {
             Text("Status", style = MaterialTheme.typography.titleMedium)
             Text(state.lastStatus, style = MaterialTheme.typography.bodyLarge)
-            if (state.enabled && !state.pendingUnlock && state.nextRunAt > 0L) {
+            if (state.enabled && !state.pendingUnlock && !state.running && state.nextRunAt > 0L) {
                 Text(
                     "Nächstes Update: ca. ${UpdateEngine.formatDateTime(state.nextRunAt)}",
                     style = MaterialTheme.typography.bodyMedium,

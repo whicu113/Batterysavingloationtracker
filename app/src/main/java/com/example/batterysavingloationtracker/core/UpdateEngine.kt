@@ -21,12 +21,12 @@ import java.util.Locale
 
 /**
  * Runs the complete battery-saving cycle:
- * unlock check -> 6 s heads-up warning (postpone +5 min) -> briefly enable location ->
+ * unlock check -> 8 s heads-up warning (postpone +5 min) -> briefly enable location ->
  * open Snapchat -> open Snap Map -> wait for a fresh fix -> close Snapchat -> restore location -> schedule next run.
  */
 object UpdateEngine {
     private const val COUNTDOWN_SECONDS = 8
-    private const val MAP_DWELL_SECONDS = 12
+    private const val MAP_DWELL_SECONDS = 15
     private const val SNAP_APPEAR_TIMEOUT_MS = 15000L
     private const val POSTPONE_DELAY_MS = 5 * 60 * 1000L
     private const val STALE_LOCATION_MS = 10 * 60 * 1000L
@@ -40,7 +40,6 @@ object UpdateEngine {
         data object Success : RunOutcome()
         data class Warning(val message: String) : RunOutcome()
         data class Error(val message: String) : RunOutcome()
-        data object Waiting : RunOutcome()
     }
 
     /** Called once from TrackerApp.onCreate. Cleans up location if a previous run was killed mid-way. */
@@ -211,18 +210,18 @@ object UpdateEngine {
     /** Reschedules after reboot or app update. */
     fun onBootOrPackageReplaced(context: Context) {
         val app = context.applicationContext
-        TrackerRepository.init(app)
         val st = TrackerRepository.state.value
+        if (st.pendingUnlock) {
+            TrackerRepository.addLog("Neustart/App-Update – wartendes Update wird fortgesetzt")
+            UpdateScheduler.scheduleRetry(app, System.currentTimeMillis() + UpdateScheduler.RETRY_INTERVAL_MS)
+            return
+        }
         if (!st.enabled) return
         TrackerRepository.addLog("Neustart/App-Update – Zeitplan wird wiederhergestellt")
-        if (st.pendingUnlock) {
-            UpdateScheduler.scheduleRetry(app, System.currentTimeMillis() + UpdateScheduler.RETRY_INTERVAL_MS)
-        } else {
-            val now = System.currentTimeMillis()
-            val next = if (st.nextRunAt > now + 2000L) st.nextRunAt else now + 5000L
-            TrackerRepository.setNextRunAt(next)
-            UpdateScheduler.scheduleRegular(app, next)
-        }
+        val now = System.currentTimeMillis()
+        val next = if (st.nextRunAt > now + 2000L) st.nextRunAt else now + 5000L
+        TrackerRepository.setNextRunAt(next)
+        UpdateScheduler.scheduleRegular(app, next)
     }
 
     /** Action of the "Standort ist noch eingeschaltet" notification. */
@@ -375,7 +374,6 @@ object UpdateEngine {
                 TrackerRepository.addLog("Update fehlgeschlagen: ${outcome.message}")
                 Notifications.notifyError(context, outcome.message)
             }
-            RunOutcome.Waiting -> Unit
         }
     }
 
@@ -416,7 +414,12 @@ object UpdateEngine {
             result = RunOutcome.Error("Fehler: ${t.message ?: t.javaClass.simpleName}")
         } finally {
             try {
-                if (snapTouched && service != null) {
+                val snapWasForeground = try {
+                    service?.isSnapchatInForeground() == true
+                } catch (_: Throwable) {
+                    false
+                }
+                if (service != null && (snapTouched || snapWasForeground)) {
                     service.closeSnapchat()
                     TrackerRepository.addLog("Snapchat geschlossen")
                 }
@@ -434,7 +437,6 @@ object UpdateEngine {
                         is RunOutcome.Success -> RunOutcome.Warning("Standort konnte nicht ausgeschaltet werden")
                         is RunOutcome.Warning -> RunOutcome.Warning(result.message + "; Standort blieb an")
                         is RunOutcome.Error -> RunOutcome.Error(result.message + " (Standort blieb an!)")
-                        RunOutcome.Waiting -> result
                     }
                 }
             }
@@ -453,16 +455,15 @@ object UpdateEngine {
     ): RunOutcome {
         TrackerRepository.addLog("Öffne Snapchat …")
         if (!service.launchSnapchat()) {
-            onSnapTouched()
             return RunOutcome.Error("Snapchat konnte nicht gestartet werden.")
         }
-        onSnapTouched()
         val appeared = awaitCondition(SNAP_APPEAR_TIMEOUT_MS) { service.isSnapchatInForeground() }
         if (!appeared) {
             val pkg = service.currentWindowPackage() ?: "?"
             TrackerRepository.addLog("Snapchat nicht sichtbar (aktiv: $pkg; Texte: ${service.visibleTextsPreview()})")
             return RunOutcome.Error("Snapchat wurde nicht sichtbar. Evtl. blockiert ein Dialog oder der Sperrbildschirm.")
         }
+        onSnapTouched()
         TrackerRepository.addLog("Snapchat ist im Vordergrund")
         delay(1800L)
 
@@ -472,7 +473,7 @@ object UpdateEngine {
             return RunOutcome.Error("Snapchat wird von einem Dialog blockiert (z. B. Standort-Berechtigung).")
         }
 
-        var onMap = service.isMapVisible()
+        var onMap = service.isMapStronglyVisible()
         if (onMap) {
             TrackerRepository.addLog("Snap Map ist bereits geöffnet")
         } else {
@@ -487,7 +488,16 @@ object UpdateEngine {
                 TrackerRepository.addLog("Fenster im Vordergrund: $pkg; Texte: ${service.visibleTextsPreview()}")
                 return RunOutcome.Error("Snapchat wird von einem Dialog blockiert.")
             }
-            val action = service.openMapTab()
+            if (!service.hasMainTabBar()) {
+                TrackerRepository.addLog("Kein Tab-Balken sichtbar (z. B. Chat offen) – gehe zurück")
+                service.pressBack()
+                delay(900L)
+                if (!service.hasMainTabBar()) {
+                    service.pressBack()
+                    delay(900L)
+                }
+            }
+            var action = service.openMapTab()
             TrackerRepository.addLog("Karte öffnen: ${action.description}")
             delay(2500L)
             if (service.tryDismissPopup()) {
@@ -496,12 +506,23 @@ object UpdateEngine {
             }
             onMap = service.isMapVisible()
             if (!onMap && service.isSnapchatInForeground()) {
-                TrackerRepository.addLog("Snap Map noch nicht erkannt – versuche 2× nach rechts wischen")
-                service.swipeRightTwice()
-                delay(2200L)
-                onMap = service.isMapVisible()
+                if (service.tryDismissPopup()) delay(800L)
+                if (action == SnapAccessibilityService.MapAction.NOT_FOUND) {
+                    TrackerRepository.addLog("Karte-Schaltfläche fehlt – gehe zurück und versuche es erneut")
+                    service.pressBack()
+                    delay(900L)
+                    action = service.openMapTab()
+                    TrackerRepository.addLog("Karte öffnen (nach Zurück): ${action.description}")
+                    delay(2500L)
+                    onMap = service.isMapVisible()
+                }
                 if (!onMap) {
-                    if (service.tryDismissPopup()) delay(800L)
+                    TrackerRepository.addLog("Snap Map noch nicht erkannt – versuche 2× nach rechts wischen")
+                    service.swipeRightTwice()
+                    delay(2200L)
+                    onMap = service.isMapVisible()
+                }
+                if (!onMap) {
                     val action2 = service.openMapTab()
                     TrackerRepository.addLog("Karte öffnen (2. Versuch): ${action2.description}")
                     delay(2500L)
