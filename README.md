@@ -36,6 +36,21 @@ Batteriesparende Android-App, die den Snapchat-Standort (Snap Map) in einem frei
 6. Empfohlen: Akku-Optimierung für die App ausschalten. Optional: „Exakte Alarme“ erlauben (ohne diese Option können Updates im Doze-Modus einige Minuten später starten).
 7. Automatik einschalten, Intervall wählen – fertig. Mit **„Jetzt aktualisieren“** lässt sich der Ablauf sofort testen; das Protokoll in der App hilft beim Debuggen.
 
+## APK für Freunde weitergeben
+
+1. Release-APK bauen (R8 optimiert die ganze App, ca. 1,2 MB) und signieren. Signiert wird mit dem lokalen Debug-Schlüssel (`~/.android/debug.keystore`, Alias `androiddebugkey`, Passwort `android`). Das genügt für privates Weitergeben, ist aber nicht für den Play Store gedacht:
+   ```
+   ./gradlew :app:assembleRelease
+   $ANDROID_HOME/build-tools/36.0.0/apksigner sign --ks ~/.android/debug.keystore \
+     --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android \
+     --out app/build/outputs/apk/release/BatterySavingLocationTracker-1.0.apk \
+     app/build/outputs/apk/release/app-release-unsigned.apk
+   ```
+2. Die fertige Datei ist `app/build/outputs/apk/release/BatterySavingLocationTracker-1.0.apk` (Kopie fürs Teilen: `dist/BatterySavingLocationTracker-1.0.apk`). Nicht die `app-release-unsigned.apk` weitergeben, sie lässt sich nicht installieren.
+3. Wichtig für die R8-Konfiguration: Im `release`-Block kein `packageScope` setzen. Mit dem experimentellen Teil-Scope von AGP 9.5 stürzt der Release-Build beim Start ab (`IllegalAccessError` in `kotlin.collections`).
+4. Auf dem Zielgerät: APK installieren und „Unbekannte Apps installieren“ erlauben. Außerdem gilt für jeden Nutzer die Einrichtung oben (Punkt 2–6): Standort-Recht einmalig per ADB, „Eingeschränkte Einstellungen zulassen“ für die Bedienungshilfe (Android 13+), Benachrichtigungen und Snapchat-Standort.
+5. Updates für dasselbe Gerät müssen mit demselben Schlüssel signiert sein, sonst bleiben die App-Daten nicht erhalten. Der Debug-Schlüssel liegt nur auf diesem Rechner.
+
 ## Debuggen
 
 Das Protokoll in der App zeigt jeden Schritt mit Uhrzeit (Vorwarnung, Standort an/aus, gefundene Fenster, Karte geöffnet, sichtbare Texte falls die Karte nicht erkannt wurde). Bei Problemen zuerst dort nachsehen; die „sichtbaren Texte“ zeigen, welche Beschriftungen Snapchat gerade verwendet.

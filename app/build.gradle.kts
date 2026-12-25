@@ -21,9 +21,11 @@ android {
 
     buildTypes {
         release {
+            // Full-app R8 optimization. Do not add the experimental packageScope option: with a
+            // partial scope R8 repackages library classes and the release build crashes at startup
+            // (IllegalAccessError on kotlin.collections classes).
             optimization {
                 enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
             }
         }
     }
